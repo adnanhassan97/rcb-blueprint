@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Remote Closers Blueprint</title>
+  <meta name="description" content="Your personal closing command centre — income goals, call targets, roadmap and action plan."/>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎯</text></svg>"/>
+  <style>*{margin:0;padding:0;box-sizing:border-box}body{background:#030303}#root{min-height:100vh}</style>
+</head>
+<body>
+  <div id="root"></div>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/recharts@2.10.3/umd/Recharts.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script type="text/babel" data-presets="react">
+const { useState, useMemo, useRef, useEffect } = React;
+const { AreaChart, Area, BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } = Recharts;
+
+// ─── THEME ───────────────────────────────────────────────────────────────────
+const G="#AAFF00",BG="#030303",C1="#0d0d0d",C2="#141414",C3="#1c1c1c";
+const BD="#252525",MT="#333",MT2="#555",MT3="#888",MT4="#aaa";
+const BLUE="#4f9dff",AMBER="#ffb830",RED="#ff4757";
+const fmt$=n=>"$"+Math.round(n||0).toLocaleString();
+const toW=(a,f)=>f==="Week"?+a:f==="Month"?+a/4.348:+a/52.18;
+const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n));
+
+const LS=[{key:"housing",icon:"🏡",label:"Housing / Rent"},{key:"transport",icon:"🚗",label:"Transport"},{key:"travel",icon:"✈️",label:"Travel"},{key:"food",icon:"🍔",label:"Food & Lifestyle"},{key:"education",icon:"📚",label:"Education"},{key:"tools",icon:"💻",label:"Tech & Tools"},{key:"other",icon:"💎",label:"Other"}];
+
+const RM_NEW=[
+  {phase:"Foundation",emoji:"🧱",items:["Complete Modules 1–3 of Sanctum training","Learn the RCB 5-Step Closing Framework","Study all 4 DISC behavioural profile types","Shadow 3 live calls with a senior closer"]},
+  {phase:"First Reps",emoji:"🎯",items:["Complete 10 role-plays with recorded feedback","Get placed on a live offer with a setter","Book your first 5 calls independently","Close your first deal (any size counts)"]},
+  {phase:"Momentum",emoji:"🚀",items:["Hit 5 closes in a single week","Maintain 20%+ close rate for 2 weeks straight","Earn your first $1,000+ commission week","Log every call in the Call Log tab daily"]},
+  {phase:"Scale Up",emoji:"💰",items:["Qualify for 2+ offers simultaneously","Hit $3,000/week in commissions consistently","Master re-engagement & lost lead recovery","Apply for Senior Closer certification"]},
+];
+const RM_EXP=[
+  {phase:"Audit",emoji:"🔍",items:["Calculate your current close rate (target: 20%+)","Map your offer's full commission structure","Identify your #1 objection costing you deals","Review your last 30 days of call recordings"]},
+  {phase:"Tighten",emoji:"⚙️",items:["Implement the RCB objection-handling matrix","Optimise your opener to lift show rate to 60%+","Build a 5-touch personalised follow-up sequence","Log daily metrics in the Call Log tab"]},
+  {phase:"Upgrade",emoji:"📈",items:["Add a high-ticket upsell to your current offer","Build relationships with 3+ quality setters","Renegotiate your commission tier to 12%+","Hit $5,000/week in consistent commissions"]},
+  {phase:"Lead",emoji:"👑",items:["Mentor 1 newer closer on the RCB framework","Build a 2-offer portfolio for diversification","Establish a personal brand in your niche","Document your own playbook for the team"]},
+];
+
+const genWeeks=()=>{const r=[],now=new Date();for(let i=11;i>=0;i--){const d=new Date(now);d.setDate(d.getDate()-i*7);r.push({label:d.toLocaleDateString("en-AU",{day:"2-digit",month:"short"}),calls:"",shows:"",closes:"",commission:"",notes:""});}return r;};
+const DAYS=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const SESSIONS=["Morning Dials","Follow-Up Block","Training / Modules","Admin / CRM"];
+const DAY_MAP={Mon:"MO",Tue:"TU",Wed:"WE",Thu:"TH",Fri:"FR",Sat:"SA",Sun:"SU"};
+const TABS=[["🏠","Dashboard"],["💰","Income Goals"],["📞","My Numbers"],["🎯","Roadmap"],["📝","Call Log"],["📈","Progress"],["⏰","My Week"],["📋","Action Plan"]];
+
+// ── RING ──────────────────────────────────────────────────────────────────────
+function Ring({pct=0,size=80,sw=7,color=G,children}){
+  const r=(size-sw*2)/2,circ=2*Math.PI*r,filled=clamp(pct/100,0,1)*circ;
+  return(
+    <div style={{position:"relative",width:size,height:size,flexShrink:0}}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{transform:"rotate(-90deg)"}}>
+        <circle cx={size/2} cy={size/2} r={r} fill="none" stroke={MT} strokeWidth={sw}/>
+        <circle cx={size/2} cy={size/2} r={r} fill="none" stroke={color} strokeWidth={sw}
+          strokeDasharray={`${filled} ${circ}`} strokeLinecap="round" style={{transition:"stroke-dasharray 0.6s ease"}}/>
+      </svg>
+      <div style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center"}}>{children}</div>
+    </div>
+  );
+}
+
+// ── FUNNEL ────────────────────────────────────────────────────────────────────
+function Funnel({cn,sn,closn}){
+  const mW=210,stages=[
+    {label:"Calls to Book",val:Math.ceil(cn||0),color:BLUE,w:mW},
+    {label:"Expected Shows",val:Math.round(sn||0),color:AMBER,w:Math.round(mW*0.62)},
+    {label:"Expected Closes",val:(closn||0).toFixed(1),color:G,w:Math.round(mW*0.36)},
+  ];
+  return(
+    <div style={{display:"flex",flexDirection:"column",alignItems:"center",padding:"8px 0"}}>
+      {stages.map((s,i)=>{const nW=i<stages.length-1?stages[i+1].w:s.w,lp=(mW-s.w)/2,nlp=(mW-nW)/2;return(
+        <div key={i} style={{display:"flex",flexDirection:"column",alignItems:"center",width:mW}}>
+          <div style={{width:s.w,background:s.color+"16",border:`1px solid ${s.color}44`,borderRadius:i===0?"10px 10px 0 0":i===2?"0 0 10px 10px":0,padding:"14px 0",textAlign:"center"}}>
+            <div style={{fontSize:28,fontWeight:800,color:s.color,fontFamily:"Montserrat,sans-serif",lineHeight:1}}>{s.val}</div>
+            <div style={{fontSize:10,color:MT3,textTransform:"uppercase",letterSpacing:1.5,marginTop:4,fontWeight:600}}>{s.label}</div>
+          </div>
+          {i<stages.length-1&&<svg width={mW} height={16} viewBox={`0 0 ${mW} 16`} style={{display:"block"}}><polygon points={`${lp},0 ${lp+s.w},0 ${nlp+nW},16 ${nlp},16`} fill={s.color+"16"}/></svg>}
+        </div>
+      );})}
+    </div>
+  );
+}
+
+// ── JOURNEY BAR ───────────────────────────────────────────────────────────────
+function JBar({phases,checked}){
+  const progs=phases.map((p,pi)=>{const done=p.items.filter((_,ii)=>checked[`${pi}-${ii}`]).length;return{done,total:p.items.length,pct:(done/p.items.length)*100};});
+  const act=Math.max(0,progs.findIndex(p=>p.pct<100)===-1?phases.length-1:progs.findIndex(p=>p.pct<100));
+  return(
+    <div style={{display:"flex",alignItems:"flex-start",marginBottom:28}}>
+      {phases.map((p,pi)=>{const prog=progs[pi],isDone=prog.pct>=100,isAct=pi===act,col=isDone?G:isAct?AMBER:MT2;return(
+        <div key={pi} style={{display:"flex",alignItems:"center",flex:1,flexDirection:"column"}}>
+          <div style={{display:"flex",alignItems:"center",width:"100%"}}>
+            {pi>0&&<div style={{flex:1,height:2,background:MT,marginTop:-12,position:"relative"}}><div style={{position:"absolute",inset:0,background:isDone?G:"transparent",transition:"all 0.5s"}}/></div>}
+            <div style={{display:"flex",flexDirection:"column",alignItems:"center",flexShrink:0}}>
+              <Ring pct={prog.pct} size={52} sw={4} color={col}><span style={{fontSize:18}}>{p.emoji}</span></Ring>
+              <div style={{fontSize:10,marginTop:5,color:isAct?"#fff":MT3,fontWeight:isAct?700:400,textAlign:"center",maxWidth:72,fontFamily:"Montserrat,sans-serif"}}>{p.phase}</div>
+              <div style={{fontSize:9,color:col,marginTop:1,fontWeight:600}}>{prog.done}/{prog.total}</div>
+            </div>
+            {pi<phases.length-1&&<div style={{flex:1,height:2,background:MT,marginTop:-12,position:"relative"}}><div style={{position:"absolute",inset:0,background:isDone?G:"transparent",transition:"all 0.5s"}}/></div>}
+          </div>
+        </div>
+      );})}
+    </div>
+  );
+}
+
+function CTip({active,payload,label}){
+  if(!active||!payload?.length)return null;
+  return(<div style={{background:C2,border:`1px solid ${BD}`,borderRadius:8,padding:"10px 14px",fontSize:12,fontFamily:"Montserrat,sans-serif"}}>
+    <div style={{color:MT3,marginBottom:6,fontWeight:600}}>{label}</div>
+    {payload.filter(p=>p.value!=null).map(p=><div key={p.name} style={{color:p.color,marginBottom:2}}>{p.name}: <strong>{["Actual","Projected","Target","Commission"].includes(p.name)?fmt$(p.value):p.value+(p.name.includes("Rate")?"%":"")}</strong></div>)}
+  </div>);
+}
+
+// ── MAIN APP ─────────────────────────────────────────────────────────────────
+export default function RCBBlueprint(){
+  const [tab,setTab]=useState(0);
+  const [name,setName]=useState("Closer");
+  const [editName,setEditName]=useState(false);
+  const [pathNew,setPathNew]=useState(true);
+  const [checked,setChecked]=useState({});
+  const [expanded,setExpanded]=useState(0);
+  const [editIdx,setEditIdx]=useState(null);
+  const [editBuf,setEditBuf]=useState({});
+  const [copied,setCopied]=useState("");
+  const nameRef=useRef(null);
+
+  const [lifestyle,setLifestyle]=useState({housing:{amt:"",freq:"Month"},transport:{amt:"",freq:"Month"},travel:{amt:"",freq:"Month"},food:{amt:"",freq:"Month"},education:{amt:"",freq:"Month"},tools:{amt:"",freq:"Month"},other:{amt:"",freq:"Month"}});
+  const [nums,setNums]=useState({avgDeal:"",commission:"",closeRate:"",showRate:"",tax:"",savings:""});
+  const [callLog,setCallLog]=useState(genWeeks);
+  const [schedule,setSchedule]=useState(()=>{const s={};DAYS.forEach(d=>{s[d]=SESSIONS.map(n=>({session:n,start:"",end:""}));});return s;});
+
+  useEffect(()=>{if(editName&&nameRef.current)nameRef.current.focus();},[editName]);
+
+  const coil=useMemo(()=>{const w=Object.values(lifestyle).reduce((s,{amt,freq})=>s+toW(parseFloat(amt)||0,freq),0);return{wk:w,mo:w*4.348,yr:w*52.18};},[lifestyle]);
+  const calc=useMemo(()=>{
+    const{avgDeal,commission,closeRate,showRate,tax,savings}=nums;
+    const commPC=(parseFloat(avgDeal)||0)*((parseFloat(commission)||0)/100);
+    const cr=Math.max(0.01,(parseFloat(closeRate)||1)/100),sr=Math.max(0.01,(parseFloat(showRate)||1)/100);
+    const grossNeeded=coil.wk/Math.max(0.01,1-(parseFloat(tax)||0)/100);
+    const closesNeeded=commPC>0?grossNeeded/commPC:0;
+    const afterTax=grossNeeded*(1-(parseFloat(tax)||0)/100);
+    const takeHome=afterTax*(1-(parseFloat(savings)||0)/100);
+    return{commPC,grossNeeded,closesNeeded,showsNeeded:closesNeeded/cr,callsNeeded:closesNeeded/cr/sr,afterTax,takeHome};
+  },[nums,coil]);
+
+  const roadmap=pathNew?RM_NEW:RM_EXP;
+  const allKeys=roadmap.flatMap((p,pi)=>p.items.map((_,ii)=>`${pi}-${ii}`));
+  const doneCount=allKeys.filter(k=>checked[k]).length;
+  const roadmapPct=Math.round((doneCount/allKeys.length)*100);
+  const cpIdx=Math.max(0,roadmap.findIndex((_,pi)=>roadmap[pi].items.some((_,ii)=>!checked[`${pi}-${ii}`])));
+  const nextSteps=roadmap.flatMap((p,pi)=>p.items.filter((_,ii)=>!checked[`${pi}-${ii}`]).map(item=>({item,phase:p.phase,emoji:p.emoji}))).slice(0,5);
+
+  const mergedData=useMemo(()=>callLog.map((row,i)=>({week:row.label,Target:Math.round(calc.grossNeeded),Projected:Math.round(calc.grossNeeded*Math.min(1,0.2+i*0.075)),Actual:row.commission!==""?parseFloat(row.commission)||0:null,Closes:row.closes!==""?parseFloat(row.closes)||0:null,"Close Rate":(row.shows&&row.closes&&parseFloat(row.shows)>0)?Math.round((parseFloat(row.closes)/parseFloat(row.shows))*100):null})),[callLog,calc.grossNeeded]);
+  const hasLog=callLog.some(r=>r.commission!=="");
+
+  const logStats=useMemo(()=>{
+    const wks=callLog.filter(r=>r.commission!=="");
+    const totComm=wks.reduce((s,r)=>s+(parseFloat(r.commission)||0),0);
+    const totCloses=callLog.reduce((s,r)=>s+(parseFloat(r.closes)||0),0);
+    const crs=callLog.filter(r=>r.shows&&r.closes&&parseFloat(r.shows)>0).map(r=>(parseFloat(r.closes)/parseFloat(r.shows))*100);
+    return{totComm,totCloses,avgComm:wks.length>0?totComm/wks.length:0,avgCR:crs.length>0?crs.reduce((s,n)=>s+n,0)/crs.length:0};
+  },[callLog]);
+
+  const schedHours=useMemo(()=>{let h=0;Object.values(schedule).forEach(day=>day.forEach(s=>{if(s.start&&s.end){const[a,b]=[s.start,s.end].map(t=>{const[H,M]=t.split(":").map(Number);return H*60+M;});if(b>a)h+=(b-a)/60;}}));return h;},[schedule]);
+
+  const hr=new Date().getHours();
+  const greet=hr<5?"You're up early 🌙":hr<12?"Good morning ☀️":hr<17?"Good afternoon ⚡":hr<21?"Good evening 🎯":"Burning midnight oil 🔥";
+
+  // ── GOOGLE CALENDAR ───────────────────────────────────────────────────────
+  const genGCalLinks=useMemo(()=>{
+    const links=[];
+    DAYS.forEach((day,di)=>{
+      schedule[day].forEach(s=>{
+        if(!s.start||!s.end)return;
+        const now=new Date();
+        const todayMon=(now.getDay()+6)%7;
+        const daysUntil=(di-todayMon+7)%7||7;
+        const evDate=new Date(now);
+        evDate.setDate(now.getDate()+daysUntil);
+        const ds=evDate.toISOString().slice(0,10).replace(/-/g,"");
+        const[sh,sm]=s.start.split(":").map(Number);
+        const[eh,em]=s.end.split(":").map(Number);
+        const pad=n=>String(n).padStart(2,"0");
+        const start=`${ds}T${pad(sh)}${pad(sm)}00`;
+        const end=`${ds}T${pad(eh)}${pad(em)}00`;
+        const desc=`Remote Closers Blueprint%0ATarget: ${Math.ceil(calc.callsNeeded)} calls%2Fweek%0AClose ${calc.closesNeeded.toFixed(1)} deals → ${fmt$(calc.grossNeeded)}%2Fweek`;
+        const title=encodeURIComponent(`RCB — ${s.session}`);
+        const url=`https://calendar.google.com/calendar/render?action=TEMPLATE&text=${title}&dates=${start}/${end}&recur=RRULE:FREQ%3DWEEKLY;BYDAY%3D${DAY_MAP[day]}&details=${desc}`;
+        links.push({day,session:s.session,start:s.start,end:s.end,url});
+      });
+    });
+    return links;
+  },[schedule,calc]);
+
+  // ── SUMMARY TEXT ──────────────────────────────────────────────────────────
+  const summaryText=useMemo(()=>{
+    const schedSummary=DAYS.map(day=>{const sessions=schedule[day].filter(s=>s.start&&s.end);if(!sessions.length)return null;return`  ${day}: ${sessions.map(s=>`${s.session} (${s.start}–${s.end})`).join(", ")}`;}).filter(Boolean).join("
+");
+    return`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+REMOTE CLOSERS BLUEPRINT — PERSONAL ACTION PLAN
+Closer: ${name}  |  Path: ${pathNew?"New Closer":"Experienced Closer"}
+Generated: ${new Date().toLocaleDateString("en-AU",{day:"2-digit",month:"long",year:"numeric"})}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+💰 INCOME TARGET
+  Weekly:   ${fmt$(coil.wk)}
+  Monthly:  ${fmt$(coil.mo)}
+  Yearly:   ${fmt$(coil.yr)}
+
+📞 MY WEEKLY CLOSING NUMBERS
+  Average deal size:      ${fmt$(parseFloat(nums.avgDeal)||0)}
+  Commission rate:        ${nums.commission}%
+  Commission per close:   ${fmt$(calc.commPC)}
+  Target close rate:      ${nums.closeRate}%
+  Target show rate:       ${nums.showRate}%
+  ─────────────────────────────
+  Calls to book per week: ${Math.ceil(calc.callsNeeded)}
+  Expected shows:         ${Math.round(calc.showsNeeded)}
+  Closes needed:          ${calc.closesNeeded.toFixed(1)}
+  Gross commission:       ${fmt$(calc.grossNeeded)}/wk
+  After tax (${nums.tax}%):      ${fmt$(calc.afterTax)}/wk
+  Take-home (save ${nums.savings}%):  ${fmt$(calc.takeHome)}/wk
+
+🎯 JOURNEY STATUS
+  Phase: ${roadmap[cpIdx]?.emoji} ${roadmap[cpIdx]?.phase} (Phase ${cpIdx+1} of 4)
+  Completion: ${roadmapPct}% (${doneCount}/${allKeys.length} steps done)
+
+⚡ YOUR NEXT 5 ACTIONS
+${nextSteps.map((s,i)=>`  ${i+1}. [${s.emoji} ${s.phase}] ${s.item}`).join("
+")||"  All steps complete! You're a legend 🏆"}
+
+⏰ YOUR WEEKLY SCHEDULE
+${schedSummary||"  (Add times in the My Week tab)"}
+  Total hours/week: ${schedHours.toFixed(1)}h
+  Required hourly rate: ${fmt$(schedHours>0?calc.grossNeeded/schedHours:0)}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+🤖 PASTE THIS INTO CHATGPT FOR INSTANT COACHING
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+You are my elite remote sales coach specialising in high-ticket phone closing.
+
+MY PROFILE:
+• Name: ${name}
+• Level: ${pathNew?"New Closer — still building reps":"Experienced Closer — optimising & scaling"}
+• Current Phase: ${roadmap[cpIdx]?.emoji} ${roadmap[cpIdx]?.phase}
+• Most immediate action: ${nextSteps[0]?.item||"All steps complete"}
+
+MY WEEKLY NUMBERS:
+• Calls to book: ${Math.ceil(calc.callsNeeded)}/week
+• Expected shows: ${Math.round(calc.showsNeeded)} (at ${nums.showRate}% show rate)
+• Closes needed: ${calc.closesNeeded.toFixed(1)} (at ${nums.closeRate}% close rate)
+• Average deal size: ${fmt$(parseFloat(nums.avgDeal)||0)}
+• Commission per close: ${fmt$(calc.commPC)}
+• Weekly target: ${fmt$(calc.grossNeeded)} gross → ${fmt$(calc.takeHome)} take-home
+• Income goal: ${fmt$(coil.mo)}/month to fund my ideal lifestyle
+
+MY SCHEDULE:
+${schedSummary||"Not yet set"}
+
+Based on this, give me:
+1. My 3 non-negotiable actions for TODAY (be specific, no fluff)
+2. A proven cold outreach message to book more calls this week
+3. The single best response to "I need to think about it"
+4. One metric I should improve most urgently and a specific 7-day plan to fix it
+5. A 60-second mindset reset I can use before every call
+
+Keep it sharp. I close deals for a living — talk to me like a pro.`;
+  },[name,pathNew,coil,calc,nums,roadmap,cpIdx,roadmapPct,doneCount,allKeys,nextSteps,schedule,schedHours]);
+
+  // ── STYLE HELPERS ─────────────────────────────────────────────────────────
+  const CARD=(e={})=>({background:C1,border:`1px solid ${BD}`,borderRadius:12,padding:"18px 20px",...e});
+  const GCARD=(e={})=>({...CARD(),background:"#0c1a00",borderColor:G+"35",...e});
+  const INP={background:C2,border:`1px solid ${BD}`,borderRadius:7,color:"#ddd",padding:"8px 11px",fontSize:13,fontFamily:"Montserrat,sans-serif",fontWeight:500,outline:"none",width:"100%"};
+  const SEL={...INP,cursor:"pointer"};
+  const H2={fontFamily:"Montserrat,sans-serif",fontSize:20,fontWeight:800,letterSpacing:-0.5,color:"#fff",marginBottom:4};
+  const SUB={fontSize:12,color:MT3,marginBottom:20,fontWeight:400,lineHeight:1.6};
+  const SN=(k,v)=>setNums(p=>({...p,[k]:v}));
+  const SL=(k,f,v)=>setLifestyle(p=>({...p,[k]:{...p[k],[f]:v}}));
+
+  const copyText=(text,key)=>{navigator.clipboard.writeText(text).then(()=>{setCopied(key);setTimeout(()=>setCopied(""),2500);});};
+
+  // ── DASHBOARD ─────────────────────────────────────────────────────────────
+  const Dashboard=()=>{
+    const cp=logStats.avgComm>0?Math.min(100,Math.round((logStats.avgComm/calc.grossNeeded)*100)):0;
+    const crp=logStats.avgCR>0?Math.min(100,Math.round((logStats.avgCR/(parseFloat(nums.closeRate)||1))*100)):0;
+    return(
+    <div style={{animation:"fadeIn 0.3s ease"}}>
+      <div style={{marginBottom:22,display:"flex",alignItems:"flex-end",justifyContent:"space-between",flexWrap:"wrap",gap:12}}>
+        <div>
+          <div style={{fontSize:12,color:MT3,marginBottom:3,fontWeight:500}}>{greet}</div>
+          {editName?<input ref={nameRef} value={name} onChange={e=>setName(e.target.value)} onBlur={()=>setEditName(false)} onKeyDown={e=>e.key==="Enter"&&setEditName(false)} style={{...INP,fontSize:26,fontWeight:800,padding:"2px 6px",width:"auto",maxWidth:280,background:"transparent",borderColor:G}}/>
+          :<div onClick={()=>setEditName(true)} style={{fontSize:28,fontWeight:800,color:"#fff",cursor:"text",letterSpacing:-0.5}}>{name} <span style={{fontSize:13,color:MT2}}>✏️</span></div>}
+          <div style={{fontSize:12,color:MT3,marginTop:2}}>Your Closer Command Centre · <span style={{color:AMBER,fontWeight:600}}>{roadmap[cpIdx]?.emoji} {roadmap[cpIdx]?.phase}</span></div>
+        </div>
+        <div style={{display:"flex",gap:10}}>
+          {[[cp,"Commission",logStats.avgComm>0?fmt$(logStats.avgComm)+"/wk":"Log 1st week",G],[crp,"Close Rate",logStats.avgCR>0?logStats.avgCR.toFixed(1)+"%":"Log 1st week",AMBER],[roadmapPct,"Roadmap",roadmapPct+"%",BLUE]].map(([pct,lbl,val,col])=>(
+            <div key={lbl} style={{...CARD(),display:"flex",flexDirection:"column",alignItems:"center",padding:"14px 16px",minWidth:118}}>
+              <Ring pct={pct} size={64} sw={5} color={col}><span style={{fontSize:11,fontWeight:800,color:col}}>{pct}%</span></Ring>
+              <div style={{fontSize:9,color:MT3,textTransform:"uppercase",letterSpacing:1.5,marginTop:8,fontWeight:700}}>{lbl}</div>
+              <div style={{fontSize:13,fontWeight:700,color:"#ddd",marginTop:3}}>{val}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:14}}>
+        <div style={GCARD()}>
+          <div style={{fontSize:10,color:G,textTransform:"uppercase",letterSpacing:2,marginBottom:12,fontWeight:700}}>🎯 This Week's Mission</div>
+          {[[BLUE,"📞","Calls to book",Math.ceil(calc.callsNeeded)],[AMBER,"👥","Expected shows",Math.round(calc.showsNeeded)],[G,"🤝","Closes needed",calc.closesNeeded.toFixed(1)],[G,"💰","Target commission",fmt$(calc.grossNeeded)]].map(([col,ic,lbl,val])=>(
+            <div key={lbl} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"7px 10px",background:"#ffffff06",borderRadius:8,marginBottom:6}}>
+              <span style={{fontSize:13,color:MT3,fontWeight:500}}>{ic} {lbl}</span>
+              <span style={{fontSize:18,fontWeight:800,color:col}}>{val}</span>
+            </div>
+          ))}
+        </div>
+        <div style={{display:"flex",flexDirection:"column",gap:10}}>
+          {nextSteps[0]&&<div style={{...CARD(),borderColor:AMBER+"44",background:"#1c1200",flex:1}}>
+            <div style={{fontSize:10,color:AMBER,textTransform:"uppercase",letterSpacing:2,marginBottom:8,fontWeight:700}}>⚡ Your Next Action</div>
+            <div style={{fontSize:14,color:"#ddd",lineHeight:1.7,marginBottom:8,fontWeight:500}}>{nextSteps[0].item}</div>
+            <button onClick={()=>setTab(3)} style={{background:"none",border:"none",color:AMBER,cursor:"pointer",fontSize:11,fontFamily:"Montserrat,sans-serif",fontWeight:700,padding:0}}>
+              {roadmap[cpIdx]?.emoji} Open Roadmap →
+            </button>
+          </div>}
+          <div style={CARD()}>
+            <div style={{fontSize:10,color:MT2,textTransform:"uppercase",letterSpacing:1.5,marginBottom:10,fontWeight:700}}>Income Target</div>
+            <div style={{display:"flex",gap:20}}>
+              {[["Week",fmt$(coil.wk)],["Month",fmt$(coil.mo)],["Year",fmt$(coil.yr)]].map(([l,v])=>(
+                <div key={l}><div style={{fontSize:10,color:MT2,fontWeight:600}}>{l}</div><div style={{fontSize:16,fontWeight:800,color:G}}>{v}</div></div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style={CARD()}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+          <div style={{fontSize:11,color:MT2,textTransform:"uppercase",letterSpacing:1.5,fontWeight:700}}>Commission Trajectory</div>
+          <div style={{fontSize:11,color:MT3}}>{hasLog?"Target vs Actual":"Projected path — log calls to see actuals"}</div>
+        </div>
+        <ResponsiveContainer width="100%" height={180}>
+          <AreaChart data={mergedData}>
+            <defs>
+              <linearGradient id="ag0" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor={G} stopOpacity={0.28}/><stop offset="95%" stopColor={G} stopOpacity={0}/></linearGradient>
+              <linearGradient id="pg0" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor={BLUE} stopOpacity={0.12}/><stop offset="95%" stopColor={BLUE} stopOpacity={0}/></linearGradient>
+            </defs>
+            <CartesianGrid strokeDasharray="3 3" stroke={MT}/>
+            <XAxis dataKey="week" tick={{fill:MT3,fontSize:10,fontFamily:"Montserrat,sans-serif"}} axisLine={false} tickLine={false}/>
+            <YAxis tick={{fill:MT3,fontSize:10,fontFamily:"Montserrat,sans-serif"}} tickFormatter={v=>"$"+(v/1000).toFixed(0)+"k"} axisLine={false} tickLine={false}/>
+            <Tooltip content={<CTip/>}/>
+            <ReferenceLine y={Math.round(calc.grossNeeded)} stroke={G+"55"} strokeDasharray="6 3"/>
+            <Area type="monotone" dataKey="Projected" stroke={BLUE} fill="url(#pg0)" strokeWidth={1.5} strokeDasharray="5 4" dot={false}/>
+            {hasLog&&<Area type="monotone" dataKey="Actual" stroke={G} fill="url(#ag0)" strokeWidth={2.5} dot={{fill:G,r:3,strokeWidth:0}} connectNulls={false}/>}
+          </AreaChart>
+        </ResponsiveContainer>
+      </div>
+    </div>);
+  };
+
+  // ── INCOME ────────────────────────────────────────────────────────────────
+  const Income=()=>(
+    <div style={{animation:"fadeIn 0.3s ease"}}>
+      <div style={H2}>💰 Income Goals</div>
+      <div style={SUB}>Your lifestyle costs drive every target. Set it once — let the numbers work backwards from here.</div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 290px",gap:18}}>
+        {/* Table */}
+        <div style={{...CARD(),padding:0,overflow:"hidden"}}>
+          {/* Header row */}
+          <div style={{display:"grid",gridTemplateColumns:"1fr 100px 78px 90px 108px 108px",gap:0,padding:"12px 20px",fontSize:10,color:MT2,textTransform:"uppercase",letterSpacing:1.5,borderBottom:`1px solid ${BD}`,fontWeight:700,background:C2}}>
+            <span>Category</span><span>Amount</span><span>Freq</span>
+            <span style={{color:G}}>Weekly</span><span>Monthly</span><span>Yearly</span>
+          </div>
+          {/* Data rows */}
+          {LS.map(({key,icon,label},ri)=>{
+            const row=lifestyle[key],wk=toW(parseFloat(row.amt)||0,row.freq);
+            return(
+              <div key={key} style={{display:"grid",gridTemplateColumns:"1fr 100px 78px 90px 108px 108px",gap:0,padding:"11px 20px",alignItems:"center",borderBottom:`1px solid ${BD}`,background:ri%2===0?"transparent":C2+"66",transition:"background 0.15s"}}>
+                <span style={{fontSize:13,color:"#ddd",fontWeight:600}}>{icon} {label}</span>
+                <input type="number" value={row.amt} onChange={e=>SL(key,"amt",e.target.value)} style={{...INP,padding:"7px 9px",fontSize:13,fontWeight:600}}/>
+                <select value={row.freq} onChange={e=>SL(key,"freq",e.target.value)} style={{...SEL,padding:"7px 8px",fontSize:13}}>
+                  {["Week","Month","Year"].map(f=><option key={f} style={{background:C2}}>{f}</option>)}
+                </select>
+                <span style={{color:G,fontSize:15,fontWeight:800,paddingLeft:4}}>{fmt$(wk)}</span>
+                <span style={{color:MT4,fontSize:13,fontWeight:500,paddingLeft:4}}>{fmt$(wk*4.348)}</span>
+                <span style={{color:MT3,fontSize:13,fontWeight:500,paddingLeft:4}}>{fmt$(wk*52.18)}</span>
+              </div>
+            );
+          })}
+          {/* Total row */}
+          <div style={{display:"grid",gridTemplateColumns:"1fr 100px 78px 90px 108px 108px",gap:0,padding:"16px 20px",alignItems:"center",background:"#0c1a00",borderTop:`2px solid ${G}33`}}>
+            <strong style={{fontSize:13,color:"#fff",fontWeight:900,textTransform:"uppercase",letterSpacing:0.5}}>Total COIL</strong>
+            <span/><span/>
+            <div style={{paddingLeft:4}}>
+              <div style={{fontSize:22,fontWeight:900,color:G,lineHeight:1}}>{fmt$(coil.wk)}</div>
+              <div style={{fontSize:9,color:G+"88",textTransform:"uppercase",letterSpacing:1,marginTop:2,fontWeight:700}}>per week</div>
+            </div>
+            <div style={{paddingLeft:4}}>
+              <div style={{fontSize:18,fontWeight:800,color:G}}>{fmt$(coil.mo)}</div>
+              <div style={{fontSize:9,color:G+"66",textTransform:"uppercase",letterSpacing:1,marginTop:1,fontWeight:700}}>per month</div>
+            </div>
+            <div style={{paddingLeft:4}}>
+              <div style={{fontSize:18,fontWeight:800,color:G}}>{fmt$(coil.yr)}</div>
+              <div style={{fontSize:9,color:G+"66",textTransform:"uppercase",letterSpacing:1,marginTop:1,fontWeight:700}}>per year</div>
+            </div>
+          </div>
+        </div>
+        {/* Right panel */}
+        <div style={{display:"flex",flexDirection:"column",gap:14}}>
+          <div style={{...GCARD(),textAlign:"center",padding:"28px 20px"}}>
+            <div style={{fontSize:10,color:G,textTransform:"uppercase",letterSpacing:2,marginBottom:18,fontWeight:700}}>Weekly Target</div>
+            <Ring pct={Math.min(100,logStats.avgComm>0?(logStats.avgComm/coil.wk)*100:0)} size={140} sw={11} color={G}>
+              <div style={{textAlign:"center"}}>
+                <div style={{fontSize:24,fontWeight:900,color:G,lineHeight:1}}>{fmt$(coil.wk)}</div>
+                <div style={{fontSize:10,color:G+"88",fontWeight:600,marginTop:4}}>per week</div>
+              </div>
+            </Ring>
+            <div style={{marginTop:16,display:"flex",justifyContent:"center",gap:24}}>
+              <div style={{textAlign:"center"}}><div style={{fontSize:10,color:MT3,fontWeight:600}}>MONTHLY</div><div style={{fontSize:16,fontWeight:800,color:"#ccc"}}>{fmt$(coil.mo)}</div></div>
+              <div style={{width:1,background:BD}}/>
+              <div style={{textAlign:"center"}}><div style={{fontSize:10,color:MT3,fontWeight:600}}>YEARLY</div><div style={{fontSize:16,fontWeight:800,color:"#ccc"}}>{fmt$(coil.yr)}</div></div>
+            </div>
+          </div>
+          <div style={CARD()}>
+            <div style={{fontSize:10,color:MT2,textTransform:"uppercase",letterSpacing:1.5,marginBottom:14,fontWeight:700}}>% of Weekly Target</div>
+            {LS.map(({key,icon})=>{
+              const wk=toW(parseFloat(lifestyle[key].amt)||0,lifestyle[key].freq),pct=coil.wk>0?(wk/coil.wk)*100:0;
+              return(
+                <div key={key} style={{marginBottom:9}}>
+                  <div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:MT3,marginBottom:4,fontWeight:500}}>
+                    <span style={{fontSize:14}}>{icon}</span>
+                    <span style={{fontWeight:700,color:pct>30?G:MT3}}>{pct.toFixed(0)}%</span>
+                  </div>
+                  <div style={{height:4,background:MT,borderRadius:2}}>
+                    <div style={{height:"100%",width:`${pct}%`,background:pct>30?G:BLUE,borderRadius:2,transition:"width 0.4s"}}/>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  // ── NUMBERS ───────────────────────────────────────────────────────────────
+  const Numbers=()=>(
+    <div style={{animation:"fadeIn 0.3s ease"}}>
+      <div style={H2}>📞 My Closing Numbers</div>
+      <div style={SUB}>Enter your metrics once. The funnel updates live — so do every number that flows from it.</div>
+      <div style={{display:"grid",gridTemplateColumns:"248px 1fr 215px",gap:14}}>
+        <div style={{display:"flex",flexDirection:"column",gap:8}}>
+          {[{k:"avgDeal",ic:"💵",lb:"Avg Deal Size",hp:"What's the offer price?"},{k:"commission",ic:"✂️",lb:"Commission %",hp:"Your % of each close"},{k:"closeRate",ic:"🤝",lb:"Close Rate %",hp:"% of shows you convert"},{k:"showRate",ic:"📋",lb:"Show Rate %",hp:"% of booked calls that show"},{k:"tax",ic:"💸",lb:"Tax Rate %",hp:"Your estimated tax rate"},{k:"savings",ic:"🏦",lb:"Savings Rate %",hp:"% of income to invest"}].map(({k,ic,lb,hp})=>(
+            <div key={k} style={{...CARD(),padding:"12px 14px"}}>
+              <div style={{fontSize:10,color:MT2,textTransform:"uppercase",letterSpacing:1.5,marginBottom:5,fontWeight:700}}>{ic} {lb}</div>
+              <input type="number" value={nums[k]} onChange={e=>SN(k,e.target.value)} style={INP}/>
+              <div style={{fontSize:10,color:MT,marginTop:4,fontWeight:400}}>{hp}</div>
+            </div>
+          ))}
+        </div>
+        <div style={{display:"flex",flexDirection:"column",gap:12}}>
+          <div style={{...CARD(),display:"flex",flexDirection:"column",alignItems:"center"}}>
+            <div style={{fontSize:10,color:MT2,textTransform:"uppercase",letterSpacing:1.5,marginBottom:4,alignSelf:"flex-start",fontWeight:700}}>Your Weekly Pipeline</div>
+            <Funnel cn={calc.callsNeeded} sn={calc.showsNeeded} closn={calc.closesNeeded}/>
+          </div>
+          <div style={GCARD()}>
+            <div style={{fontSize:10,color:G,textTransform:"uppercase",letterSpacing:2,marginBottom:12,fontWeight:700}}>The Full Picture</div>
+            {[["Commission per close",fmt$(calc.commPC)],["Gross target (pre-tax)",fmt$(calc.grossNeeded)+"/wk"],["After tax ("+nums.tax+"%)",fmt$(calc.afterTax)+"/wk"],["Take-home (save "+nums.savings+"%)",fmt$(calc.takeHome)+"/wk"]].map(([l,v])=>(
+              <div key={l} style={{display:"flex",justifyContent:"space-between",padding:"8px 0",borderBottom:`1px solid ${BD}`}}>
+                <span style={{fontSize:12,color:MT3,fontWeight:500}}>{l}</span>
+                <span style={{fontSize:15,fontWeight:800,color:G}}>{v}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div style={CARD()}>
+          <div style={{fontSize:10,color:MT2,textTransform:"uppercase",letterSpacing:1.5,marginBottom:12,fontWeight:700}}>Closes/Wk by Deal Size</div>
+          {[2000,3000,5000,8000,10000,15000,20000].map(deal=>{
+            const c=deal*((parseFloat(nums.commission)||0)/100),n=c>0?calc.grossNeeded/c:0;
+            const sel=Math.abs(deal-parseFloat(nums.avgDeal))<600;
+            return(<div key={deal} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"8px 10px",borderRadius:8,marginBottom:5,background:sel?G+"18":"#ffffff05",border:`1px solid ${sel?G+"44":"transparent"}`}}>
+              <span style={{fontSize:13,color:sel?"#fff":MT3,fontWeight:sel?700:500}}>{fmt$(deal)}</span>
+              <div><span style={{fontSize:18,fontWeight:800,color:sel?G:MT3}}>{n.toFixed(1)}</span><span style={{fontSize:10,color:MT2,fontWeight:600}}>/wk</span></div>
+            </div>);
+          })}
+        </div>
+      </div>
+    </div>
+  );
+
+  // ── ROADMAP ───────────────────────────────────────────────────────────────
+  const Roadmap=()=>(
+    <div style={{animation:"fadeIn 0.3s ease"}}>
+      <div style={H2}>🎯 My Closer Journey</div>
+      <div style={SUB}>Follow the path. Check off each step as you nail it. Your phase updates automatically.</div>
+      <div style={{display:"flex",gap:8,marginBottom:20,alignItems:"center"}}>
+        {["🌱 New Closer","⚡ Already Closing"].map((l,i)=>(
+          <button key={i} onClick={()=>{setPathNew(i===0);setChecked({});setExpanded(0);}} style={{background:(i===0?pathNew:!pathNew)?G:C2,color:(i===0?pathNew:!pathNew)?"#000":MT3,border:`1px solid ${BD}`,borderRadius:7,padding:"8px 20px",cursor:"pointer",fontWeight:700,fontSize:13,fontFamily:"Montserrat,sans-serif"}}>{l}</button>
+        ))}
+        <div style={{marginLeft:"auto",display:"flex",alignItems:"center",gap:8,fontSize:12,color:MT3}}>
+          <div style={{width:80,height:4,background:MT,borderRadius:2,overflow:"hidden"}}><div style={{height:"100%",width:`${roadmapPct}%`,background:G,borderRadius:2,transition:"width 0.5s"}}/></div>
+          <span style={{color:G,fontWeight:700}}>{roadmapPct}% done</span>
+        </div>
+      </div>
+      <JBar phases={roadmap} checked={checked}/>
+      <div style={{display:"flex",flexDirection:"column",gap:10}}>
+        {roadmap.map((phase,pi)=>{
+          const done=phase.items.filter((_,ii)=>checked[`${pi}-${ii}`]).length;
+          const isAct=pi===cpIdx,isDone=done===phase.items.length,pct=Math.round((done/phase.items.length)*100),isExp=expanded===pi;
+          const col=isDone?G:isAct?AMBER:MT2;
+          return(<div key={pi} style={{...CARD(),borderColor:isAct?AMBER+"55":BD,background:isAct?"#1c1300":C1}}>
+            <div onClick={()=>setExpanded(isExp?-1:pi)} style={{display:"flex",alignItems:"center",gap:12,cursor:"pointer"}}>
+              <Ring pct={pct} size={50} sw={4} color={col}><span style={{fontSize:18}}>{phase.emoji}</span></Ring>
+              <div style={{flex:1}}>
+                <div style={{display:"flex",alignItems:"center",gap:8}}>
+                  <span style={{fontSize:14,fontWeight:800,color:isAct?AMBER:"#ccc"}}>Phase {pi+1} — {phase.phase}</span>
+                  {isAct&&<span style={{fontSize:10,background:AMBER+"22",color:AMBER,borderRadius:4,padding:"2px 8px",border:`1px solid ${AMBER}44`,fontWeight:700}}>CURRENT</span>}
+                  {isDone&&<span style={{fontSize:10,background:G+"22",color:G,borderRadius:4,padding:"2px 8px",border:`1px solid ${G}44`,fontWeight:700}}>✓ DONE</span>}
+                </div>
+                <div style={{fontSize:11,color:MT3,marginTop:2,fontWeight:500}}>{done}/{phase.items.length} steps · {pct}%</div>
+              </div>
+              <div style={{width:90}}><div style={{height:4,background:MT,borderRadius:2}}><div style={{height:"100%",width:`${pct}%`,background:col,borderRadius:2,transition:"width 0.4s"}}/></div></div>
+              <span style={{color:MT3,fontSize:14}}>{isExp?"▲":"▼"}</span>
+            </div>
+            {isExp&&<div style={{marginTop:14,borderTop:`1px solid ${BD}`,paddingTop:14,display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+              {phase.items.map((item,ii)=>{const k=`${pi}-${ii}`;return(
+                <div key={ii} onClick={()=>setChecked(p=>({...p,[k]:!p[k]}))} style={{display:"flex",alignItems:"flex-start",gap:10,padding:"9px 10px",cursor:"pointer",borderRadius:8,background:checked[k]?G+"12":"#ffffff05",border:`1px solid ${checked[k]?G+"33":"transparent"}`,transition:"all 0.15s"}}>
+                  <div style={{width:18,height:18,borderRadius:5,flexShrink:0,marginTop:1,border:`2px solid ${checked[k]?G:BD}`,background:checked[k]?G:"transparent",display:"flex",alignItems:"center",justifyContent:"center",transition:"all 0.15s"}}>
+                    {checked[k]&&<span style={{color:"#000",fontSize:11,fontWeight:800}}>✓</span>}
+                  </div>
+                  <span style={{fontSize:12,color:checked[k]?MT2:"#bbb",textDecoration:checked[k]?"line-through":"none",lineHeight:1.5,fontWeight:500}}>{item}</span>
+                </div>
+              );})}
+            </div>}
+          </div>);
+        })}
+      </div>
+    </div>
+  );
+
+  // ── CALL LOG ──────────────────────────────────────────────────────────────
+  const CallLog=()=>{
+    const save=()=>{setCallLog(p=>p.map((r,i)=>i===editIdx?{...r,...editBuf}:r));setEditIdx(null);setEditBuf({});};
+    return(
+    <div style={{animation:"fadeIn 0.3s ease"}}>
+      <div style={H2}>📝 Weekly Call Log</div>
+      <div style={SUB}>Click any row to edit. Every week you log makes your Progress charts smarter.</div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:10,marginBottom:16}}>
+        {[["Total Closes (12wk)",logStats.totCloses.toFixed(0)],["Total Commission",fmt$(logStats.totComm)],["Avg Comm / Week",fmt$(logStats.avgComm)],["Avg Close Rate",logStats.avgCR.toFixed(1)+"%"]].map(([l,v])=>(
+          <div key={l} style={{...CARD(),textAlign:"center",padding:"14px 16px"}}>
+            <div style={{fontSize:10,color:MT3,textTransform:"uppercase",letterSpacing:1.5,marginBottom:6,fontWeight:700}}>{l}</div>
+            <div style={{fontSize:20,fontWeight:800,color:G}}>{v}</div>
+          </div>
+        ))}
+      </div>
+      <div style={CARD()}>
+        <div style={{display:"grid",gridTemplateColumns:"80px 65px 65px 65px 65px 65px 1fr",gap:8,fontSize:10,color:MT2,textTransform:"uppercase",letterSpacing:1.5,borderBottom:`1px solid ${BD}`,paddingBottom:8,marginBottom:4,fontWeight:700}}>
+          <span>Week</span><span>Calls</span><span>Shows</span><span>Closes</span><span>Show %</span><span>Close %</span><span>Commission / Notes</span>
+        </div>
+        {callLog.map((row,i)=>{
+          const sp=row.calls&&row.shows&&+row.calls>0?((+row.shows/+row.calls)*100).toFixed(0)+"%":"—";
+          const cp=row.shows&&row.closes&&+row.shows>0?((+row.closes/+row.shows)*100).toFixed(0)+"%":"—";
+          const isEd=editIdx===i,hit=row.commission&&parseFloat(row.commission)>=calc.grossNeeded;
+          return(<div key={i} onClick={()=>{if(!isEd){setEditIdx(i);setEditBuf({...row});}}}
+            style={{display:"grid",gridTemplateColumns:"80px 65px 65px 65px 65px 65px 1fr",gap:8,padding:"8px 4px",borderBottom:`1px solid ${MT}`,cursor:"pointer",alignItems:"center",borderRadius:isEd?8:0,background:isEd?"#0c1a00":hit?G+"08":"transparent",transition:"background 0.15s"}}>
+            {isEd?(<>
+              <span style={{fontSize:11,color:G,fontWeight:700}}>{row.label}</span>
+              {["calls","shows","closes","commission"].map(k=><input key={k} type="number" value={editBuf[k]||""} onChange={e=>setEditBuf(p=>({...p,[k]:e.target.value}))} onClick={e=>e.stopPropagation()} placeholder="0" style={{...INP,fontSize:12,padding:"5px 6px"}}/>)}
+              <span/>
+              <div style={{display:"flex",gap:6}} onClick={e=>e.stopPropagation()}>
+                <input value={editBuf.notes||""} onChange={e=>setEditBuf(p=>({...p,notes:e.target.value}))} style={{...INP,fontSize:12,padding:"5px 8px",flex:1}} placeholder="Notes..."/>
+                <button onClick={save} style={{background:G,color:"#000",border:"none",borderRadius:6,padding:"5px 14px",cursor:"pointer",fontWeight:800,fontSize:12,fontFamily:"Montserrat,sans-serif"}}>Save</button>
+                <button onClick={e=>{e.stopPropagation();setEditIdx(null);}} style={{background:MT,color:"#aaa",border:"none",borderRadius:6,padding:"5px 8px",cursor:"pointer",fontSize:13}}>✕</button>
+              </div>
+            </>):(<>
+              <span style={{fontSize:12,color:MT3,fontWeight:500}}>{row.label}</span>
+              <span style={{fontSize:13,color:"#ccc",fontWeight:500}}>{row.calls||"—"}</span>
+              <span style={{fontSize:13,color:"#ccc",fontWeight:500}}>{row.shows||"—"}</span>
+              <span style={{fontSize:13,color:row.closes?G:MT2,fontWeight:row.closes?700:400}}>{row.closes||"—"}</span>
+              <span style={{fontSize:12,color:MT3,fontWeight:500}}>{sp}</span>
+              <span style={{fontSize:12,color:MT3,fontWeight:500}}>{cp}</span>
+              <span style={{fontSize:13}}>
+                <span style={{color:row.commission?(hit?G:AMBER):MT2,fontWeight:row.commission?700:400}}>{row.commission?fmt$(row.commission):"—"}</span>
+                {hit&&<span style={{fontSize:10,color:G,marginLeft:6,fontWeight:700}}>✓ On target</span>}
+                {row.notes&&<span style={{color:MT3,fontSize:11,marginLeft:6,fontWeight:400}}>· {row.notes}</span>}
+              </span>
+            </>)}
+          </div>);
+        })}
+      </div>
+    </div>);
+  };
+
+  // ── PROGRESS ──────────────────────────────────────────────────────────────
+  const Progress=()=>(
+    <div style={{animation:"fadeIn 0.3s ease"}}>
+      <div style={H2}>📈 My Progress</div>
+      <div style={SUB}>{hasLog?"Actuals vs targets — updates every time you log a week.":"Projected trajectory shown — log your first week to see actuals overlay."}</div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:14}}>
+        {[{l:"Weekly Commission",a:logStats.avgComm>0?fmt$(logStats.avgComm):"-",t:fmt$(calc.grossNeeded),ok:logStats.avgComm>=calc.grossNeeded,logged:logStats.avgComm>0,msg:!logStats.avgComm?"Log commissions in the Call Log tab.":(logStats.avgComm>=calc.grossNeeded?`Hitting ${fmt$(calc.grossNeeded)}/wk target. Push higher.`:`Book ${Math.ceil(calc.callsNeeded)} calls/wk consistently.`)},
+           {l:"Average Close Rate",a:logStats.avgCR>0?logStats.avgCR.toFixed(1)+"%":"-",t:nums.closeRate+"%",ok:logStats.avgCR>=(parseFloat(nums.closeRate)||0),logged:logStats.avgCR>0,msg:!logStats.avgCR?"Log shows and closes to calculate your close rate.":(logStats.avgCR>=(parseFloat(nums.closeRate)||0)?`${logStats.avgCR.toFixed(1)}% — on target. Keep going.`:`Lift close rate via objection handling.`)}
+        ].map(p=>(
+          <div key={p.l} style={{...CARD(),background:!p.logged?C1:p.ok?"#0c1a00":"#1a0800",borderColor:!p.logged?BD:p.ok?G+"44":RED+"44"}}>
+            <div style={{fontSize:10,color:!p.logged?MT3:p.ok?G:RED,textTransform:"uppercase",letterSpacing:1.5,fontWeight:700,marginBottom:10}}>{p.l}</div>
+            <div style={{display:"flex",gap:24,marginBottom:10}}>
+              <div><div style={{fontSize:9,color:MT2,marginBottom:2,fontWeight:700}}>ACTUAL (AVG)</div><div style={{fontSize:26,fontWeight:800,color:"#fff"}}>{p.a}</div></div>
+              <div><div style={{fontSize:9,color:MT2,marginBottom:2,fontWeight:700}}>TARGET</div><div style={{fontSize:26,fontWeight:800,color:MT3}}>{p.t}</div></div>
+            </div>
+            <div style={{fontSize:12,color:MT3,fontWeight:500}}>{p.msg}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{...CARD(),marginBottom:12}}>
+        <div style={{fontSize:11,color:MT2,textTransform:"uppercase",letterSpacing:1.5,marginBottom:14,fontWeight:700}}>Weekly Commission — Projected vs Actual</div>
+        <ResponsiveContainer width="100%" height={210}>
+          <AreaChart data={mergedData}>
+            <defs>
+              <linearGradient id="ag1" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor={G} stopOpacity={0.28}/><stop offset="95%" stopColor={G} stopOpacity={0}/></linearGradient>
+              <linearGradient id="pg1" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor={BLUE} stopOpacity={0.12}/><stop offset="95%" stopColor={BLUE} stopOpacity={0}/></linearGradient>
+            </defs>
+            <CartesianGrid strokeDasharray="3 3" stroke={MT}/>
+            <XAxis dataKey="week" tick={{fill:MT3,fontSize:10}} axisLine={false} tickLine={false}/>
+            <YAxis tick={{fill:MT3,fontSize:10}} tickFormatter={v=>"$"+(v/1000).toFixed(0)+"k"} axisLine={false} tickLine={false}/>
+            <Tooltip content={<CTip/>}/>
+            <ReferenceLine y={Math.round(calc.grossNeeded)} stroke={G+"66"} strokeDasharray="6 3" label={{value:"Target",fill:G,fontSize:10,fontFamily:"Montserrat,sans-serif"}}/>
+            <Area type="monotone" dataKey="Projected" stroke={BLUE} fill="url(#pg1)" strokeWidth={1.5} strokeDasharray="5 4" dot={false}/>
+            {hasLog&&<Area type="monotone" dataKey="Actual" stroke={G} fill="url(#ag1)" strokeWidth={2.5} dot={{fill:G,r:3,strokeWidth:0}} connectNulls={false}/>}
+          </AreaChart>
+        </ResponsiveContainer>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+        <div style={CARD()}>
+          <div style={{fontSize:11,color:MT2,textTransform:"uppercase",letterSpacing:1.5,marginBottom:12,fontWeight:700}}>Closes Per Week</div>
+          <ResponsiveContainer width="100%" height={155}>
+            <BarChart data={mergedData}>
+              <CartesianGrid strokeDasharray="3 3" stroke={MT}/>
+              <XAxis dataKey="week" tick={{fill:MT3,fontSize:9}} axisLine={false} tickLine={false}/>
+              <YAxis tick={{fill:MT3,fontSize:9}} axisLine={false} tickLine={false}/>
+              <Tooltip content={<CTip/>}/>
+              <ReferenceLine y={calc.closesNeeded} stroke={AMBER+"88"} strokeDasharray="4 3"/>
+              {hasLog?<Bar dataKey="Closes" fill={G} radius={[4,4,0,0]}/>:<Bar dataKey={()=>Math.max(1,Math.round(calc.closesNeeded))} name="Target" fill={G+"33"} radius={[4,4,0,0]}/>}
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+        <div style={CARD()}>
+          <div style={{fontSize:11,color:MT2,textTransform:"uppercase",letterSpacing:1.5,marginBottom:12,fontWeight:700}}>Close Rate % Over Time</div>
+          <ResponsiveContainer width="100%" height={155}>
+            <LineChart data={mergedData}>
+              <CartesianGrid strokeDasharray="3 3" stroke={MT}/>
+              <XAxis dataKey="week" tick={{fill:MT3,fontSize:9}} axisLine={false} tickLine={false}/>
+              <YAxis tick={{fill:MT3,fontSize:9}} tickFormatter={v=>v+"%"} axisLine={false} tickLine={false}/>
+              <Tooltip content={<CTip/>}/>
+              <ReferenceLine y={parseFloat(nums.closeRate)} stroke={AMBER+"88"} strokeDasharray="4 3" label={{value:nums.closeRate+"% target",fill:AMBER,fontSize:9}}/>
+              {hasLog&&<Line type="monotone" dataKey="Close Rate" stroke={G} strokeWidth={2} dot={{fill:G,r:3,strokeWidth:0}} connectNulls={false}/>}
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+    </div>
+  );
+
+  // ── MY WEEK + GOOGLE CAL ──────────────────────────────────────────────────
+  const MyWeek=()=>{
+    const hrReq=schedHours>0?calc.grossNeeded/schedHours:0;
+    const hasSched=genGCalLinks.length>0;
+    return(
+    <div style={{animation:"fadeIn 0.3s ease"}}>
+      <div style={H2}>⏰ My Closer Schedule</div>
+      <div style={SUB}>Set your weekly dial sessions. Then sync to Google Calendar in one click — no login needed.</div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:10,marginBottom:16}}>
+        {[["Hours Per Week",schedHours.toFixed(1)+"h"],["Hours Per Month",(schedHours*4.348).toFixed(0)+"h"],["Required Hourly Rate",fmt$(hrReq)]].map(([l,v])=>(
+          <div key={l} style={{...CARD(),textAlign:"center",padding:"14px 16px"}}>
+            <div style={{fontSize:10,color:MT3,textTransform:"uppercase",letterSpacing:1.5,marginBottom:6,fontWeight:700}}>{l}</div>
+            <div style={{fontSize:22,fontWeight:800,color:G}}>{v}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{overflowX:"auto",marginBottom:20}}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(132px,1fr))",gap:8}}>
+          {DAYS.map(day=>{
+            const dh=schedule[day].reduce((s,d)=>{if(d.start&&d.end){const[a,b]=[d.start,d.end].map(t=>{const[H,M]=t.split(":").map(Number);return H*60+M;});return s+(b>a?(b-a)/60:0);}return s;},0);
+            return(<div key={day} style={{...CARD(),padding:"13px 11px"}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:11}}>
+                <span style={{fontWeight:800,fontSize:13,color:G,letterSpacing:0.5}}>{day}</span>
+                {dh>0&&<span style={{fontSize:10,color:MT3,fontWeight:600}}>{dh.toFixed(1)}h</span>}
+              </div>
+              {schedule[day].map((s,si)=>(
+                <div key={si} style={{marginBottom:10}}>
+                  <div style={{fontSize:9,color:MT2,marginBottom:3,textTransform:"uppercase",letterSpacing:1.5,fontWeight:700}}>{s.session}</div>
+                  <div style={{display:"flex",gap:3}}>
+                    <input type="time" value={s.start} onChange={e=>setSchedule(p=>{const nd=[...p[day]];nd[si]={...nd[si],start:e.target.value};return{...p,[day]:nd};})} style={{...INP,fontSize:11,padding:"4px 5px",flex:1}}/>
+                    <input type="time" value={s.end} onChange={e=>setSchedule(p=>{const nd=[...p[day]];nd[si]={...nd[si],end:e.target.value};return{...p,[day]:nd};})} style={{...INP,fontSize:11,padding:"4px 5px",flex:1}}/>
+                  </div>
+                </div>
+              ))}
+            </div>);
+          })}
+        </div>
+      </div>
+
+      {/* Google Calendar Section */}
+      <div style={{...CARD(),borderColor:BLUE+"44",background:"#00101a"}}>
+        <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:4}}>
+          <span style={{fontSize:20}}>📅</span>
+          <div style={{fontSize:16,fontWeight:800,color:BLUE}}>Sync to Google Calendar</div>
+        </div>
+        <div style={{fontSize:12,color:MT3,marginBottom:16,fontWeight:500}}>
+          {hasSched?"Each button below opens Google Calendar with your session pre-filled as a weekly recurring event. Just click Add and you're done — no login, no app required.":"Add times to your schedule above to generate your Google Calendar links."}
+        </div>
+        {hasSched?(
+          <div style={{display:"flex",flexDirection:"column",gap:8}}>
+            {genGCalLinks.map((ev,i)=>(
+              <div key={i} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 14px",background:C2,borderRadius:8,border:`1px solid ${BD}`}}>
+                <span style={{fontSize:12,fontWeight:800,color:BLUE,minWidth:30}}>{ev.day}</span>
+                <span style={{fontSize:12,color:"#ccc",flex:1,fontWeight:500}}>{ev.session}</span>
+                <span style={{fontSize:11,color:MT3,fontWeight:500}}>{ev.start} – {ev.end}</span>
+                <a href={ev.url} target="_blank" rel="noopener noreferrer" style={{background:BLUE+"22",color:BLUE,border:`1px solid ${BLUE}44`,borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,textDecoration:"none",whiteSpace:"nowrap",fontFamily:"Montserrat,sans-serif"}}>
+                  + Add to Calendar
+                </a>
+              </div>
+            ))}
+          </div>
+        ):(
+          <div style={{textAlign:"center",padding:"24px 0",color:MT3,fontSize:13,fontWeight:500}}>
+            ☝️ Set start and end times in the schedule above to generate your calendar links
+          </div>
+        )}
+      </div>
+    </div>);
+  };
+
+  // ── ACTION PLAN ───────────────────────────────────────────────────────────
+  const ActionPlan=()=>(
+    <div style={{animation:"fadeIn 0.3s ease"}}>
+      <div style={H2}>📋 My Action Plan</div>
+      <div style={SUB}>Everything in one place. Copy your full plan, paste it straight into ChatGPT and get instant personalised coaching.</div>
+
+      {/* Quick wins */}
+      <div style={{...GCARD(),marginBottom:14}}>
+        <div style={{fontSize:10,color:G,textTransform:"uppercase",letterSpacing:2,marginBottom:14,fontWeight:700}}>⚡ Your Next 5 Actions — Start Here</div>
+        {nextSteps.length>0?nextSteps.map((s,i)=>(
+          <div key={i} style={{display:"flex",alignItems:"flex-start",gap:12,padding:"9px 12px",background:i===0?"#ffffff10":"#ffffff05",borderRadius:8,marginBottom:6,border:`1px solid ${i===0?G+"33":"transparent"}`}}>
+            <span style={{fontWeight:800,color:i===0?G:MT3,minWidth:20,fontSize:14}}>{i+1}</span>
+            <div>
+              <div style={{fontSize:9,color:i===0?G:MT3,textTransform:"uppercase",letterSpacing:1.5,marginBottom:3,fontWeight:700}}>{s.emoji} {s.phase}</div>
+              <div style={{fontSize:13,color:i===0?"#fff":"#aaa",fontWeight:i===0?600:400}}>{s.item}</div>
+            </div>
+          </div>
+        )):<div style={{color:MT3,fontSize:13,fontWeight:500}}>🏆 You've completed all steps. Legend status achieved.</div>}
+      </div>
+
+      {/* Stats summary */}
+      <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:10,marginBottom:14}}>
+        {[[fmt$(coil.wk)+"/ wk","Income Target",G],[Math.ceil(calc.callsNeeded)+" calls","Book Per Week",BLUE],[calc.closesNeeded.toFixed(1)+" closes","Needed Per Week",AMBER],[fmt$(calc.grossNeeded),"Weekly Target",G]].map(([v,l,col])=>(
+          <div key={l} style={{...CARD(),textAlign:"center",padding:"14px 16px"}}>
+            <div style={{fontSize:18,fontWeight:800,color:col,marginBottom:4}}>{v}</div>
+            <div style={{fontSize:10,color:MT3,textTransform:"uppercase",letterSpacing:1.5,fontWeight:700}}>{l}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Full copy block */}
+      <div style={CARD()}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+          <div>
+            <div style={{fontSize:14,fontWeight:800,color:"#fff",marginBottom:2}}>📄 Your Complete Action Plan</div>
+            <div style={{fontSize:11,color:MT3,fontWeight:400}}>Includes your numbers, roadmap status, schedule, and a ready-to-use ChatGPT coaching prompt.</div>
+          </div>
+          <button onClick={()=>copyText(summaryText,"full")} style={{background:copied==="full"?G:G+"22",color:copied==="full"?"#000":G,border:`1px solid ${G}44`,borderRadius:8,padding:"9px 20px",cursor:"pointer",fontWeight:800,fontSize:13,fontFamily:"Montserrat,sans-serif",whiteSpace:"nowrap",transition:"all 0.2s"}}>
+            {copied==="full"?"✓ Copied!":"📋 Copy All"}
+          </button>
+        </div>
+        <div style={{position:"relative"}}>
+          <textarea readOnly value={summaryText} style={{...INP,height:320,resize:"none",fontSize:11,fontFamily:"'Courier New',monospace",lineHeight:1.7,color:"#ccc",background:C2,padding:"14px 16px"}}/>
+        </div>
+      </div>
+
+      {/* GPT prompt only */}
+      <div style={{...CARD(),marginTop:12,borderColor:AMBER+"33",background:"#1a1400"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+          <div>
+            <div style={{fontSize:14,fontWeight:800,color:AMBER,marginBottom:2}}>🤖 Just the ChatGPT Coaching Prompt</div>
+            <div style={{fontSize:11,color:MT3,fontWeight:400}}>Paste this directly into ChatGPT for an instant personalised coaching session.</div>
+          </div>
+          <button onClick={()=>copyText(summaryText.split("🤖 PASTE THIS INTO CHATGPT")[1]||summaryText,"gpt")} style={{background:copied==="gpt"?AMBER:AMBER+"22",color:copied==="gpt"?"#000":AMBER,border:`1px solid ${AMBER}44`,borderRadius:8,padding:"9px 20px",cursor:"pointer",fontWeight:800,fontSize:13,fontFamily:"Montserrat,sans-serif",whiteSpace:"nowrap",transition:"all 0.2s"}}>
+            {copied==="gpt"?"✓ Copied!":"📋 Copy Prompt"}
+          </button>
+        </div>
+        <div style={{padding:"12px 16px",background:C2,borderRadius:8,fontSize:12,color:"#bbb",lineHeight:1.8,fontWeight:400,maxHeight:220,overflowY:"auto",whiteSpace:"pre-wrap",fontFamily:"'Courier New',monospace"}}>
+          {(summaryText.split("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+🤖")[1]||"Fill in your schedule and numbers above to generate your coaching prompt.").replace(/^[^
+]*
+/,"")}
+        </div>
+      </div>
+    </div>
+  );
+
+  const RENDERS=[Dashboard,Income,Numbers,Roadmap,CallLog,Progress,MyWeek,ActionPlan];
+  const TabContent=RENDERS[tab];
+
+  return(
+    <div style={{background:BG,minHeight:"100vh",color:"#e0e0e0",fontFamily:"Montserrat,sans-serif"}}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800;900&family=Bebas+Neue&family=Satisfy&display=swap');
+        *{box-sizing:border-box;margin:0;padding:0}
+        input,select,button,textarea{font-family:Montserrat,sans-serif}
+        input:focus,select:focus,textarea:focus{border-color:${G}!important;outline:none;box-shadow:0 0 0 2px ${G}15}
+        ::-webkit-scrollbar{width:3px;height:3px}
+        ::-webkit-scrollbar-track{background:${BG}}
+        ::-webkit-scrollbar-thumb{background:${BD};border-radius:2px}
+        input[type="time"]::-webkit-calendar-picker-indicator{filter:invert(0.3)}
+        select option{background:${C2};color:#ddd}
+        @keyframes fadeIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+        textarea{font-family:'Courier New',monospace!important}
+      `}</style>
+
+      {/* HEADER */}
+      <div style={{borderBottom:`1px solid ${BD}`,display:"flex",alignItems:"stretch",background:C1,minHeight:72}}>
+        {/* Logo */}
+        <div style={{display:"flex",alignItems:"center",padding:"0 24px",borderRight:`1px solid ${BD}`,gap:0,flexShrink:0}}>
+          <div>
+            <div style={{fontFamily:"'Bebas Neue',sans-serif",fontSize:19,letterSpacing:3,color:"#fff",lineHeight:1}}>THE REMOTE CLOSERS</div>
+            <div style={{fontFamily:"'Satisfy',cursive",fontSize:17,color:G,lineHeight:1.2}}>Blueprint</div>
+          </div>
+        </div>
+        {/* Name */}
+        <div style={{display:"flex",flexDirection:"column",justifyContent:"center",padding:"0 20px",borderRight:`1px solid ${BD}`,flexShrink:0}}>
+          <div style={{fontSize:9,color:MT2,textTransform:"uppercase",letterSpacing:1.5,fontWeight:700,marginBottom:3}}>Closer</div>
+          {editName
+            ?<input ref={nameRef} value={name} onChange={e=>setName(e.target.value)} onBlur={()=>setEditName(false)} onKeyDown={e=>e.key==="Enter"&&setEditName(false)} style={{background:"transparent",border:"none",borderBottom:`1px solid ${G}`,color:G,fontSize:15,fontWeight:800,fontFamily:"Montserrat,sans-serif",outline:"none",padding:"1px 2px",width:130}}/>
+            :<div onClick={()=>setEditName(true)} style={{fontSize:15,fontWeight:800,color:"#fff",cursor:"text",display:"flex",alignItems:"center",gap:6}}>{name}<span style={{fontSize:10,color:MT2}}>✏️</span></div>
+          }
+        </div>
+        {/* Stat blocks */}
+        <div style={{marginLeft:"auto",display:"flex",alignItems:"stretch"}}>
+          {[
+            {label:"Weekly Target",value:fmt$(coil.wk),color:G,bg:G+"12",border:G+"33",big:true},
+            {label:"Monthly Target",value:fmt$(coil.mo),color:"#ccc",bg:"transparent",border:BD,big:false},
+            {label:"Calls to Book / Wk",value:Math.ceil(calc.callsNeeded),color:BLUE,bg:BLUE+"10",border:BLUE+"33",big:false},
+            {label:"Journey Progress",value:roadmapPct+"%",color:AMBER,bg:AMBER+"10",border:AMBER+"33",big:false},
+          ].map(({label,value,color,bg,border,big})=>(
+            <div key={label} style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"0 28px",borderLeft:`1px solid ${BD}`,background:bg,borderTop:`2px solid ${border}`,minWidth:big?140:120,transition:"background 0.2s"}}>
+              <div style={{fontSize:big?28:22,fontWeight:900,color,lineHeight:1,letterSpacing:big?-1:-0.5}}>{value}</div>
+              <div style={{fontSize:9,color:color==="ccc"?MT3:color+"99",textTransform:"uppercase",letterSpacing:1.5,fontWeight:700,marginTop:5,textAlign:"center",whiteSpace:"nowrap"}}>{label}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* TABS */}
+      <div style={{display:"flex",borderBottom:`1px solid ${BD}`,padding:"0 16px",background:"#080808",overflowX:"auto"}}>
+        {TABS.map(([icon,label],i)=>(
+          <button key={i} onClick={()=>setTab(i)} style={{background:"none",border:"none",borderBottom:tab===i?`2px solid ${G}`:"2px solid transparent",color:tab===i?G:MT3,padding:"11px 16px",cursor:"pointer",fontSize:12,fontFamily:"Montserrat,sans-serif",fontWeight:tab===i?700:500,whiteSpace:"nowrap",transition:"color 0.15s",display:"flex",alignItems:"center",gap:5}}>
+            <span style={{fontSize:14}}>{icon}</span><span>{label}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* CONTENT */}
+      <div key={tab} style={{padding:"24px 28px",maxHeight:"calc(100vh - 128px)",overflowY:"auto",animation:"fadeIn 0.3s ease"}}>
+        <TabContent/>
+      </div>
+    </div>
+  );
+}
+ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(RCBBlueprint));
+  </script>
+</body>
+</html>
